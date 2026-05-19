@@ -25,7 +25,6 @@ COLOR_MAP = {
     "Period": "#A0785A",                # warm ochre — parchment, broad historical eras
 }
 
-# Color shown in the type filter UI for each top-level type
 TYPE_COLORS = {
     "Economic": "#F5A623",
     "Pandemic": "#7C3AED",
@@ -115,6 +114,9 @@ def build_figure(df_raw):
         axis=1,
     )
 
+    all_years = pd.concat([df["start_year"], df["end_year"]]).dropna()
+    x_min, x_max = all_years.min(), all_years.max()
+
     fig = go.Figure()
 
     for (color, *_), group in df.groupby(["Color", "y_axis"]):
@@ -167,8 +169,6 @@ def build_figure(df_raw):
             )
         )
 
-    all_years = pd.concat([df["start_year"], df["end_year"]]).dropna()
-    x_min, x_max = all_years.min(), all_years.max()
     span = x_max - x_min
     tick_interval = next(
         (n for n in [1, 2, 5, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000] if span / n <= 30),
@@ -183,13 +183,7 @@ def build_figure(df_raw):
         xaxis=dict(title="Year", tickvals=tickvals, ticktext=ticktext, fixedrange=False),
         dragmode="zoom",
         yaxis_title="",
-        yaxis2=dict(
-            overlaying="y",
-            range=[0, 1],
-            showticklabels=False,
-            showgrid=False,
-            zeroline=False,
-        ),
+        yaxis2=dict(overlaying="y", range=[0, 1], showticklabels=False, showgrid=False, zeroline=False),
         height=800,
         barmode="overlay",
         template="plotly_white",
@@ -213,7 +207,7 @@ def make_type_options(df):
                     "borderRadius": "4px",
                     "marginRight": "6px",
                     "fontSize": "13px",
-                }
+                },
             ),
             "value": t,
         }
@@ -234,10 +228,7 @@ app.layout = html.Div(
                 dcc.Loading(
                     id="loading",
                     type="circle",
-                    children=html.Div(
-                        id="loading-output",
-                        style={"display": "inline-block", "marginLeft": "10px"},
-                    ),
+                    children=html.Div(id="loading-output", style={"display": "inline-block", "marginLeft": "10px"}),
                 ),
             ],
             style={"padding": "10px 40px 4px"},
