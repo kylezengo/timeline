@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-from dash import Dash, dcc, html, Input, Output, callback
+from dash import Dash, dcc, html, Input, Output, State, callback
 
 CSV_PATH = Path(__file__).parent / "timeline.csv"
 
@@ -45,6 +45,22 @@ PARTY_COLORS = {
     "Unaffiliated": "#808080",          # neutral grey
     "National Union": "#1A3A5C",        # Union navy blue — Lincoln's wartime fusion party
 }
+
+
+# Coarsest to finest; geologic ranks sort in this order rather than alphabetically.
+GEOLOGIC_RANKS = ["Eon", "Era", "Geologic Period", "Epoch"]
+
+
+def type_sort_key(type_name):
+    """Human-history types first (alphabetical), then geologic ranks by rank."""
+    if type_name in GEOLOGIC_RANKS:
+        return (1, GEOLOGIC_RANKS.index(type_name), "")
+    return (0, 0, type_name)
+
+
+def band_sort_key(band):
+    """Order a y-axis band, keeping overflow rows ("Polity (2)") with their parent."""
+    return (type_sort_key(band.split(" (")[0]), band)
 
 
 def parse_year(val):
@@ -323,6 +339,7 @@ def build_figure(df_raw, view="history"):
     fig = go.Figure()
 
     bar_groups = []
+    band_order = []
     if not df.empty:
         df["Color"] = df.apply(get_color, axis=1)
         df = (
@@ -336,6 +353,7 @@ def build_figure(df_raw, view="history"):
             axis=1,
         )
         bar_groups = df.groupby(["Color", "y_axis"])
+        band_order = sorted(df["y_axis"].unique(), key=band_sort_key)
 
     for (color, *_), group in bar_groups:
         starts = to_plot_x(group["start_year"], log_scale)
@@ -367,6 +385,9 @@ def build_figure(df_raw, view="history"):
             )
         )
 
+    if len(band_order):
+        # categoryarray runs bottom-to-top, and the axis is reversed, so feed it as-is.
+        fig.update_yaxes(categoryorder="array", categoryarray=band_order)
     fig.update_yaxes(autorange="reversed", fixedrange=True)
 
     for _, row in df_event.iterrows():
@@ -445,7 +466,7 @@ def build_figure(df_raw, view="history"):
 
 
 def make_type_options(df):
-    types = sorted(df["Type"].unique())
+    types = sorted(df["Type"].unique(), key=type_sort_key)
     return [
         {
             "label": html.Span(
@@ -466,7 +487,7 @@ def make_type_options(df):
 
 
 df_initial, issues_initial = load_data()
-all_types = sorted(df_initial["Type"].unique().tolist())
+all_types = sorted(df_initial["Type"].unique().tolist(), key=type_sort_key)
 
 app = Dash(__name__)
 
@@ -519,14 +540,29 @@ app.layout = html.Div(
 
 @callback(
     Output("data-store", "data"),
+    Output("type-filter", "options"),
+    Output("type-filter", "value"),
     Output("data-issues", "children"),
     Output("loading-output", "children"),
     Input("refresh-btn", "n_clicks"),
+    State("type-filter", "value"),
+    State("type-filter", "options"),
     prevent_initial_call=True,  # the layout is already seeded from df_initial
 )
-def refresh_data(_):
+def refresh_data(_, selected, current_options):
     df, issues = load_data()
-    return df.to_json(orient="split"), issues_panel(issues), f"{len(df)} rows loaded"
+    types = set(df["Type"].unique())
+    known = {opt["value"] for opt in current_options}
+    # Keep whatever is still ticked, and tick any type the CSV has grown since load,
+    # so a new category shows up instead of silently vanishing from the chart.
+    value = sorted((set(selected or []) | (types - known)) & types, key=type_sort_key)
+    return (
+        df.to_json(orient="split"),
+        make_type_options(df),
+        value,
+        issues_panel(issues),
+        f"{len(df)} rows loaded",
+    )
 
 
 @callback(
