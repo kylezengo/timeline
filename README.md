@@ -25,8 +25,18 @@ All data lives in [`timeline.csv`](timeline.csv). Each row has:
 | `Party` | For US presidents only — determines bar color |
 | `Start Date` | Start date, supports formats like `1939-09-01`, `27 BC`, `3100 BC` |
 | `End Date` | End date, same formats |
+| `Wikipedia` | Optional — article title to link to when the label isn't one |
 
 To add entries just edit the CSV and click **Refresh Data** in the app.
+
+### Wikipedia links
+
+Clicking a bar or event marker opens the matching Wikipedia article. Titles are
+taken from `Event`, which works for entries like `Korean War` but not for
+descriptive labels — `Moon landing` and `Magna Carta signed` aren't article
+titles. Fill in the optional `Wikipedia` column for those (`Apollo 11`,
+`Magna Carta`); leave it blank and the label is used as before. The column is
+optional in every sense — a CSV without it still loads.
 
 ### Validation
 

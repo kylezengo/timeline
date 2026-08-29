@@ -128,6 +128,14 @@ def validate(df):
 def load_data():
     """Read the CSV and return (plottable rows, problems found)."""
     df = pd.read_csv(CSV_PATH)
+    if "Wikipedia" not in df.columns:
+        df["Wikipedia"] = None
+    # Display labels are often descriptions ("Magna Carta signed"), so an optional
+    # Wikipedia column overrides the article title; blank falls back to the label.
+    df["wiki"] = [
+        str(e).strip() if _blank(w) else str(w).strip()
+        for w, e in zip(df["Wikipedia"], df["Event"])
+    ]
     df["start_year"] = df["Start Date"].apply(parse_year)
     df["end_year"] = df["End Date"].apply(parse_year)
     return validate(df)
@@ -241,7 +249,7 @@ def build_figure(df_raw):
     if not df.empty:
         df["Color"] = df.apply(get_color, axis=1)
         df = (
-            df.groupby("Type")[["start_year", "end_year", "Event", "Color"]]
+            df.groupby("Type")[["start_year", "end_year", "Event", "Color", "wiki"]]
             .apply(stack_overlaps)
             .reset_index()
         )
@@ -265,8 +273,8 @@ def build_figure(df_raw):
                 textposition="inside",
                 insidetextanchor="middle",
                 textfont=dict(color="white", size=10),
-                customdata=group["end_year"],
-                hovertemplate="<b>%{text}</b><br>%{base:.0f} – %{customdata:.0f}<extra></extra>",
+                customdata=group[["end_year", "wiki"]].to_numpy(),
+                hovertemplate="<b>%{text}</b><br>%{base:.0f} – %{customdata[0]:.0f}<extra></extra>",
                 showlegend=False,
                 cliponaxis=False,
             )
@@ -294,6 +302,7 @@ def build_figure(df_raw):
                 x=df_event["start_year"],
                 y=[1] * len(df_event),
                 text=df_event["Event"],
+                customdata=df_event[["start_year", "wiki"]].to_numpy(),
                 mode="markers",
                 marker=dict(symbol="triangle-down", size=10, color="black"),
                 yaxis="y2",
@@ -416,9 +425,11 @@ app.clientside_callback(
     """
     function(clickData) {
         if (!clickData) return null;
-        var label = clickData.points[0].text;
-        var url = 'https://en.wikipedia.org/wiki/' + label.trim().replace(/ /g, '_');
-        window.open(url, '_blank');
+        var pt = clickData.points[0];
+        var target = (pt.customdata && pt.customdata[1]) || pt.text;
+        if (!target) return null;
+        var title = String(target).trim().replace(/ /g, '_');
+        window.open('https://en.wikipedia.org/wiki/' + encodeURIComponent(title), '_blank');
         return null;
     }
     """,
