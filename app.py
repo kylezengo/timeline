@@ -1,11 +1,19 @@
+import math
 import re
 from io import StringIO
 from pathlib import Path
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 from dash import Dash, dcc, html, Input, Output, callback
 
 CSV_PATH = Path(__file__).parent / "timeline.csv"
+
+# Datum for "years before present" (ka/Ma/Ga dates), the standard BP convention.
+PRESENT_YEAR = 1950
+
+# Deep-time units accepted in the date columns, e.g. "2.58 Ma", "11.7 ka".
+TIME_UNITS = {"ka": 1_000, "ma": 1_000_000, "ga": 1_000_000_000}
 
 DEFAULT_COLOR = "#999999"
 
@@ -18,6 +26,13 @@ TYPE_COLORS = {
     "US president": "#6A6A9F",          # muted indigo — bars are colored by party instead
     "War": "#B22222",                   # firebrick red — blood, conflict
     "event": "#444444",                 # near-black — point-in-time markers
+    # Geologic ranks. Darkened takes on the conventional geologic-chart hues
+    # (Cenozoic yellows, Mesozoic blue-greens, Paleozoic olives) so that the
+    # white bar labels stay readable.
+    "Eon": "#6B4E71",                   # deep plum — the coarsest division
+    "Era": "#4E7A6B",                   # muted teal-green
+    "Geologic Period": "#8A6D3B",       # dark ochre
+    "Epoch": "#A05A2C",                 # burnt sienna — the finest division shown
 }
 
 # US presidents are colored by party rather than by type.
@@ -38,6 +53,14 @@ def parse_year(val):
         return None
     s = str(val).strip()
 
+    if s.lower() == "present":
+        return float(pd.Timestamp.today().year)
+
+    # Deep time: "2.58 Ma" / "11.7 ka" / "4.567 Ga", counted back from PRESENT_YEAR.
+    deep = re.fullmatch(r"(-?\d+(?:\.\d+)?)\s*(ka|Ma|Ga)", s, re.IGNORECASE)
+    if deep:
+        return PRESENT_YEAR - float(deep.group(1)) * TIME_UNITS[deep.group(2).lower()]
+
     bce = bool(re.search(r"\b(BCE|BC|B\.C\.E\.|B\.C\.)\b", s, re.IGNORECASE))
     s = re.sub(r"\s*(BCE|BC|B\.C\.E\.|B\.C\.)\s*", "", s, flags=re.IGNORECASE).strip()
 
@@ -48,7 +71,7 @@ def parse_year(val):
     except Exception:
         pass
 
-    match = re.match(r"^(-?\d+)", s)
+    match = re.fullmatch(r"(-?\d+)", s)
     if match:
         year = int(match.group(1))
         return -year if bce else year
@@ -59,6 +82,57 @@ def parse_year(val):
 def format_year(y):
     y = int(round(y))
     return f"{-y} BCE" if y < 0 else str(y)
+
+
+def format_age(y):
+    """Label a year the way its scale reads: 4.03 Ga, 2.58 Ma, 11.7 ka, 3100 BCE, 1945."""
+    ybp = PRESENT_YEAR - y
+    if ybp >= 1e9:
+        return f"{ybp / 1e9:.3g} Ga"
+    if ybp >= 1e6:
+        return f"{ybp / 1e6:.3g} Ma"
+    if ybp >= 1e4:
+        return f"{ybp / 1e3:.3g} ka"
+    return format_year(y)
+
+
+def nice_ticks(x_min, x_max, target=25):
+    """Tick positions at a round interval, for any span from decades to gigayears."""
+    span = max(x_max - x_min, 1)
+    rough = span / target
+    magnitude = 10 ** math.floor(math.log10(rough))
+    interval = next(
+        (magnitude * m for m in (1, 2, 2.5, 5, 10) if rough <= magnitude * m),
+        magnitude * 10,
+    )
+    start = math.floor(x_min / interval) * interval
+    vals = []
+    while start <= x_max + interval:
+        vals.append(start)
+        start += interval
+    return vals
+
+
+# Decade markers for the log view, as (years before present, label).
+LOG_TICKS = [
+    (1, "now"), (10, "10 yr"), (100, "100 yr"), (1e3, "1 ka"), (1e4, "10 ka"),
+    (1e5, "100 ka"), (1e6, "1 Ma"), (1e7, "10 Ma"), (1e8, "100 Ma"),
+    (1e9, "1 Ga"), (4.567e9, "4.57 Ga"),
+]
+
+VIEWS = {
+    "history": {"label": "Recorded history", "window": 12_000, "log": False},
+    "deep": {"label": "Deep time", "window": None, "log": False},
+    "all": {"label": "All time (log)", "window": None, "log": True},
+}
+
+
+def to_plot_x(years, log_scale):
+    """Map real years onto axis coordinates; log views plot -log10(years before present)."""
+    years = np.asarray(years, dtype=float)
+    if not log_scale:
+        return years
+    return -np.log10(np.maximum(PRESENT_YEAR - years, 1.0))
 
 
 def _blank(val):
@@ -232,9 +306,12 @@ def empty_figure(message="Nothing selected"):
     return fig
 
 
-def build_figure(df_raw):
+def build_figure(df_raw, view="history"):
     if df_raw.empty:
         return empty_figure()
+
+    spec = VIEWS.get(view, VIEWS["history"])
+    log_scale = spec["log"]
 
     df = df_raw.loc[df_raw["Type"] != "event"].reset_index(drop=True).copy()
     df_event = df_raw.loc[df_raw["Type"] == "event"].reset_index(drop=True)
@@ -261,20 +338,30 @@ def build_figure(df_raw):
         bar_groups = df.groupby(["Color", "y_axis"])
 
     for (color, *_), group in bar_groups:
-        widths = group["end_year"] - group["start_year"]
+        starts = to_plot_x(group["start_year"], log_scale)
+        ends = to_plot_x(group["end_year"], log_scale)
         fig.add_trace(
             go.Bar(
-                x=widths,
+                x=ends - starts,
                 y=group["y_axis"],
-                base=group["start_year"],
+                base=starts,
                 orientation="h",
                 marker_color=color,
                 text=group["Event"],
                 textposition="inside",
                 insidetextanchor="middle",
                 textfont=dict(color="white", size=10),
-                customdata=group[["end_year", "wiki"]].to_numpy(),
-                hovertemplate="<b>%{text}</b><br>%{base:.0f} – %{customdata[0]:.0f}<extra></extra>",
+                customdata=np.stack(
+                    [
+                        group["start_year"].map(format_age),
+                        group["end_year"].map(format_age),
+                        group["wiki"],
+                    ],
+                    axis=-1,
+                ),
+                hovertemplate=(
+                    "<b>%{text}</b><br>%{customdata[0]} – %{customdata[1]}<extra></extra>"
+                ),
                 showlegend=False,
                 cliponaxis=False,
             )
@@ -283,9 +370,10 @@ def build_figure(df_raw):
     fig.update_yaxes(autorange="reversed", fixedrange=True)
 
     for _, row in df_event.iterrows():
-        fig.add_vline(x=row["start_year"], line_width=1, line_color="black")
+        event_x = float(to_plot_x([row["start_year"]], log_scale)[0])
+        fig.add_vline(x=event_x, line_width=1, line_color="black")
         fig.add_annotation(
-            x=row["start_year"],
+            x=event_x,
             yref="paper",
             y=1,
             textangle=-90,
@@ -299,10 +387,17 @@ def build_figure(df_raw):
     if not df_event.empty:
         fig.add_trace(
             go.Scatter(
-                x=df_event["start_year"],
+                x=to_plot_x(df_event["start_year"], log_scale),
                 y=[1] * len(df_event),
                 text=df_event["Event"],
-                customdata=df_event[["start_year", "wiki"]].to_numpy(),
+                customdata=np.stack(
+                    [
+                        df_event["start_year"].map(format_age),
+                        df_event["start_year"].map(format_age),
+                        df_event["wiki"],
+                    ],
+                    axis=-1,
+                ),
                 mode="markers",
                 marker=dict(symbol="triangle-down", size=10, color="black"),
                 yaxis="y2",
@@ -311,18 +406,31 @@ def build_figure(df_raw):
             )
         )
 
-    span = x_max - x_min
-    tick_interval = next(
-        (n for n in [1, 2, 5, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000] if span / n <= 30),
-        5000,
-    )
-    start_tick = int(x_min // tick_interval) * tick_interval
-    tickvals = list(range(start_tick, int(x_max) + tick_interval, tick_interval))
-    ticktext = [format_year(v) for v in tickvals]
+    if spec["window"]:
+        x_min = max(x_min, PRESENT_YEAR - spec["window"])
+
+    if log_scale:
+        tickvals = [-math.log10(ybp) for ybp, _ in LOG_TICKS]
+        ticktext = [label for _, label in LOG_TICKS]
+        axis_title = "Years before present (log scale)"
+    else:
+        tickvals = nice_ticks(x_min, x_max)
+        ticktext = [format_age(v) for v in tickvals]
+        axis_title = "Year"
+
+    x_range = [float(to_plot_x([x_min], log_scale)[0]), float(to_plot_x([x_max], log_scale)[0])]
+    padding = (x_range[1] - x_range[0]) * 0.02
+    x_range = [x_range[0] - padding, x_range[1] + padding]
 
     fig.update_layout(
         title="History",
-        xaxis=dict(title="Year", tickvals=tickvals, ticktext=ticktext, fixedrange=False),
+        xaxis=dict(
+            title=axis_title,
+            tickvals=tickvals,
+            ticktext=ticktext,
+            range=x_range,
+            fixedrange=False,
+        ),
         dragmode="zoom",
         yaxis_title="",
         yaxis2=dict(overlaying="y", range=[0, 1], showticklabels=False, showgrid=False, zeroline=False),
@@ -376,6 +484,17 @@ app.layout = html.Div(
             style={"padding": "10px 40px 4px"},
         ),
         html.Div(
+            dcc.RadioItems(
+                id="view-select",
+                options=[{"label": v["label"], "value": k} for k, v in VIEWS.items()],
+                value="history",
+                inline=True,
+                labelStyle={"marginRight": "14px", "cursor": "pointer"},
+                style={"fontSize": "13px"},
+            ),
+            style={"padding": "4px 40px 0"},
+        ),
+        html.Div(
             dcc.Checklist(
                 id="type-filter",
                 options=make_type_options(df_initial),
@@ -414,11 +533,12 @@ def refresh_data(_):
     Output("timeline-graph", "figure"),
     Input("data-store", "data"),
     Input("type-filter", "value"),
+    Input("view-select", "value"),
 )
-def update_figure(data_json, selected_types):
+def update_figure(data_json, selected_types, view):
     df = pd.read_json(StringIO(data_json), orient="split")
     df = df[df["Type"].isin(selected_types or [])]
-    return build_figure(df)
+    return build_figure(df, view)
 
 
 app.clientside_callback(
@@ -426,7 +546,7 @@ app.clientside_callback(
     function(clickData) {
         if (!clickData) return null;
         var pt = clickData.points[0];
-        var target = (pt.customdata && pt.customdata[1]) || pt.text;
+        var target = (pt.customdata && pt.customdata[2]) || pt.text;
         if (!target) return null;
         var title = String(target).trim().replace(/ /g, '_');
         window.open('https://en.wikipedia.org/wiki/' + encodeURIComponent(title), '_blank');
