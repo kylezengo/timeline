@@ -7,8 +7,21 @@ from dash import Dash, dcc, html, Input, Output, callback
 
 CSV_PATH = Path(__file__).parent / "timeline.csv"
 
-COLOR_MAP = {
-    # US president parties — use actual party colors
+DEFAULT_COLOR = "#999999"
+
+TYPE_COLORS = {
+    "Economic": "#F5A623",              # amber — money, markets, caution
+    "Pandemic": "#7C3AED",              # deep violet — death, plague, biohazard purple
+    "Period": "#A0785A",                # warm ochre — parchment, broad historical eras
+    "Person": "#C68642",                # warm tan — skin/human
+    "Polity": "#008080",                # teal — maps, territory, statehood
+    "US president": "#6A6A9F",          # muted indigo — bars are colored by party instead
+    "War": "#B22222",                   # firebrick red — blood, conflict
+    "event": "#444444",                 # near-black — point-in-time markers
+}
+
+# US presidents are colored by party rather than by type.
+PARTY_COLORS = {
     "Democratic": "#0015BC",            # party blue
     "Republican": "#E9141D",            # party red
     "Federalist": "#4A3728",            # dark brown — ink/quill era, founding-era gravitas
@@ -16,24 +29,6 @@ COLOR_MAP = {
     "Whig": "#D4A017",                  # muted gold — Whig party used gold/buff historically
     "Unaffiliated": "#808080",          # neutral grey
     "National Union": "#1A3A5C",        # Union navy blue — Lincoln's wartime fusion party
-    # Event types
-    "Economic": "#F5A623",              # amber — money, markets, caution
-    "Pandemic": "#7C3AED",              # deep violet — death, plague, biohazard purple
-    "Person": "#C68642",                # warm tan — skin/human
-    "War": "#B22222",                   # firebrick red — blood, conflict
-    "Polity": "#008080",                # teal — maps, territory, statehood
-    "Period": "#A0785A",                # warm ochre — parchment, broad historical eras
-}
-
-TYPE_COLORS = {
-    "Economic": "#F5A623",
-    "Pandemic": "#7C3AED",
-    "Period": "#A0785A",
-    "Person": "#C68642",
-    "Polity": "#008080",
-    "US president": "#6A6A9F",
-    "War": "#B22222",
-    "event": "#444444",
 }
 
 
@@ -77,8 +72,8 @@ def load_data():
 def get_color(row):
     if row["Type"] == "US president":
         party = str(row["Party"]).split(",")[0].strip()
-        return COLOR_MAP.get(party, "#999999")
-    return COLOR_MAP.get(row["Type"], "#999999")
+        return PARTY_COLORS.get(party, DEFAULT_COLOR)
+    return TYPE_COLORS.get(row["Type"], DEFAULT_COLOR)
 
 
 def stack_overlaps(group):
@@ -98,28 +93,60 @@ def stack_overlaps(group):
     return group
 
 
+def empty_figure(message="Nothing selected"):
+    """Placeholder figure for when no rows are left to plot."""
+    fig = go.Figure()
+    fig.update_layout(
+        title="History",
+        height=800,
+        template="plotly_white",
+        xaxis=dict(visible=False),
+        yaxis=dict(visible=False),
+        margin=dict(l=40, r=40, t=60, b=40),
+        annotations=[
+            dict(
+                text=message,
+                xref="paper",
+                yref="paper",
+                x=0.5,
+                y=0.5,
+                showarrow=False,
+                font=dict(size=14, color="#888888"),
+            )
+        ],
+    )
+    return fig
+
+
 def build_figure(df_raw):
+    if df_raw.empty:
+        return empty_figure()
+
     df = df_raw.loc[df_raw["Type"] != "event"].reset_index(drop=True).copy()
     df_event = df_raw.loc[df_raw["Type"] == "event"].reset_index(drop=True)
 
-    df["Color"] = df.apply(get_color, axis=1)
-    df = (
-        df.groupby("Type")[["start_year", "end_year", "Event", "Color"]]
-        .apply(stack_overlaps)
-        .reset_index()
-    )
-    df["y_pos"] = df["y_pos"].astype(int)
-    df["y_axis"] = df.apply(
-        lambda row: f"{row['Type']} ({row['y_pos']})" if row["y_pos"] >= 1 else row["Type"],
-        axis=1,
-    )
-
-    all_years = pd.concat([df["start_year"], df["end_year"]]).dropna()
+    # Tick range spans every selected row, bars and point-in-time events alike.
+    all_years = pd.concat([df_raw["start_year"], df_raw["end_year"]]).dropna()
     x_min, x_max = all_years.min(), all_years.max()
 
     fig = go.Figure()
 
-    for (color, *_), group in df.groupby(["Color", "y_axis"]):
+    bar_groups = []
+    if not df.empty:
+        df["Color"] = df.apply(get_color, axis=1)
+        df = (
+            df.groupby("Type")[["start_year", "end_year", "Event", "Color"]]
+            .apply(stack_overlaps)
+            .reset_index()
+        )
+        df["y_pos"] = df["y_pos"].astype(int)
+        df["y_axis"] = df.apply(
+            lambda row: f"{row['Type']} ({row['y_pos']})" if row["y_pos"] >= 1 else row["Type"],
+            axis=1,
+        )
+        bar_groups = df.groupby(["Color", "y_axis"])
+
+    for (color, *_), group in bar_groups:
         widths = group["end_year"] - group["start_year"]
         fig.add_trace(
             go.Bar(
@@ -201,7 +228,7 @@ def make_type_options(df):
             "label": html.Span(
                 t,
                 style={
-                    "backgroundColor": TYPE_COLORS.get(t, "#999999"),
+                    "backgroundColor": TYPE_COLORS.get(t, DEFAULT_COLOR),
                     "color": "white",
                     "padding": "2px 8px",
                     "borderRadius": "4px",
@@ -255,6 +282,7 @@ app.layout = html.Div(
     Output("data-store", "data"),
     Output("loading-output", "children"),
     Input("refresh-btn", "n_clicks"),
+    prevent_initial_call=True,  # the Store is already seeded with df_initial
 )
 def refresh_data(_):
     return load_data().to_json(orient="split"), ""

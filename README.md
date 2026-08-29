@@ -4,6 +4,16 @@ An interactive timeline visualization of world history built with Plotly and Das
 
 ![Timeline](https://img.shields.io/badge/Python-Dash-blue)
 
+## Running
+
+```bash
+pip install -r requirements.txt
+python app.py
+```
+
+Then open http://127.0.0.1:8050 in a browser. Use the checkboxes to filter by type,
+drag on the chart to zoom, and click any bar to open its Wikipedia article.
+
 ## Data
 
 All data lives in [`timeline.csv`](timeline.csv). Each row has:
@@ -17,3 +27,7 @@ All data lives in [`timeline.csv`](timeline.csv). Each row has:
 | `End Date` | End date, same formats |
 
 To add entries just edit the CSV and click **Refresh Data** in the app.
+
+Bar colors come from `TYPE_COLORS` in [`app.py`](app.py), except `US president`
+rows, which are colored by `Party` via `PARTY_COLORS`. Rows typed `event` are drawn
+as vertical marker lines rather than bars.
