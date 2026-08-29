@@ -28,6 +28,20 @@ All data lives in [`timeline.csv`](timeline.csv). Each row has:
 
 To add entries just edit the CSV and click **Refresh Data** in the app.
 
+### Validation
+
+The CSV is checked on every load, and problems appear in a collapsible panel above
+the chart, each with its line number:
+
+- **Errors** — the row can't be drawn, so it is skipped: a missing `Event` or `Type`,
+  a `Start Date` (or, for non-`event` rows, an `End Date`) that can't be read, or an
+  `End Date` that falls before the `Start Date`.
+- **Warnings** — the row is drawn, but probably not how you meant: a `Type` that isn't
+  in `TYPE_COLORS`, or a `US president` whose `Party` isn't in `PARTY_COLORS`. Both
+  render grey.
+
+A clean file shows no panel at all.
+
 Bar colors come from `TYPE_COLORS` in [`app.py`](app.py), except `US president`
 rows, which are colored by `Party` via `PARTY_COLORS`. Rows typed `event` are drawn
 as vertical marker lines rather than bars.

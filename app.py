@@ -61,12 +61,118 @@ def format_year(y):
     return f"{-y} BCE" if y < 0 else str(y)
 
 
+def _blank(val):
+    return pd.isna(val) or str(val).strip() == ""
+
+
+def _date_problem(field, val):
+    if _blank(val):
+        return f"missing {field}"
+    return f"could not read {field} {str(val).strip()!r}"
+
+
+def validate(df):
+    """Split a raw frame into plottable rows and a list of problems to report.
+
+    Rows that cannot be drawn are dropped and reported as errors; rows that draw
+    but probably don't look the way you meant are kept and reported as warnings.
+    """
+    issues = []
+    keep = []
+
+    for idx, row in df.iterrows():
+        line = idx + 2  # CSV line number, counting the header row
+        event = "" if _blank(row.get("Event")) else str(row["Event"]).strip()
+        etype = "" if _blank(row.get("Type")) else str(row["Type"]).strip()
+
+        def report(level, message):
+            issues.append(
+                {"line": line, "event": event or "(unnamed)", "level": level, "message": message}
+            )
+
+        errors_before = sum(1 for i in issues if i["level"] == "error")
+
+        if not event:
+            report("error", "missing Event name")
+        if not etype:
+            report("error", "missing Type")
+        if pd.isna(row["start_year"]):
+            report("error", _date_problem("Start Date", row["Start Date"]))
+
+        # "event" rows are single points in time, so they legitimately have no end.
+        if etype != "event":
+            if pd.isna(row["end_year"]):
+                report("error", _date_problem("End Date", row["End Date"]))
+            elif not pd.isna(row["start_year"]) and row["end_year"] < row["start_year"]:
+                report(
+                    "error",
+                    f"End Date ({format_year(row['end_year'])}) is before "
+                    f"Start Date ({format_year(row['start_year'])})",
+                )
+
+        if sum(1 for i in issues if i["level"] == "error") > errors_before:
+            continue  # unplottable — drop it rather than drawing something wrong
+
+        if etype not in TYPE_COLORS:
+            report("warning", f"unknown Type {etype!r} — drawn in grey on its own row")
+        elif etype == "US president":
+            party = "" if _blank(row.get("Party")) else str(row["Party"]).split(",")[0].strip()
+            if party not in PARTY_COLORS:
+                report("warning", f"unknown Party {party!r} — drawn in grey")
+
+        keep.append(idx)
+
+    return df.loc[keep].reset_index(drop=True), issues
+
+
 def load_data():
+    """Read the CSV and return (plottable rows, problems found)."""
     df = pd.read_csv(CSV_PATH)
     df["start_year"] = df["Start Date"].apply(parse_year)
     df["end_year"] = df["End Date"].apply(parse_year)
-    df = df.dropna(subset=["start_year"])
-    return df
+    return validate(df)
+
+
+ISSUE_COLORS = {"error": "#B22222", "warning": "#B7791F"}
+
+
+def issues_panel(issues):
+    """Collapsible summary of CSV problems; renders nothing when the data is clean."""
+    if not issues:
+        return None
+
+    n_err = sum(1 for i in issues if i["level"] == "error")
+    n_warn = len(issues) - n_err
+    parts = []
+    if n_err:
+        parts.append(f"{n_err} error{'s' if n_err != 1 else ''} (rows skipped)")
+    if n_warn:
+        parts.append(f"{n_warn} warning{'s' if n_warn != 1 else ''}")
+
+    rows = [
+        html.Li(
+            [
+                html.Span(f"line {i['line']}", style={"color": "#666666"}),
+                html.Span(" · "),
+                html.Strong(i["event"]),
+                html.Span(f" — {i['message']}"),
+            ],
+            style={"color": ISSUE_COLORS[i["level"]], "marginBottom": "2px"},
+        )
+        for i in sorted(issues, key=lambda i: (i["level"] != "error", i["line"]))
+    ]
+
+    return html.Details(
+        [
+            html.Summary(
+                f"⚠ {CSV_PATH.name}: " + ", ".join(parts),
+                style={"cursor": "pointer", "color": ISSUE_COLORS["error" if n_err else "warning"]},
+            ),
+            html.Ul(rows, style={"margin": "6px 0 0", "paddingLeft": "20px"}),
+        ],
+        open=bool(n_err),
+        style={"fontSize": "13px", "marginTop": "4px"},
+    )
 
 
 def get_color(row):
@@ -242,7 +348,7 @@ def make_type_options(df):
     ]
 
 
-df_initial = load_data()
+df_initial, issues_initial = load_data()
 all_types = sorted(df_initial["Type"].unique().tolist())
 
 app = Dash(__name__)
@@ -270,6 +376,11 @@ app.layout = html.Div(
             ),
             style={"padding": "4px 40px 10px"},
         ),
+        html.Div(
+            issues_panel(issues_initial),
+            id="data-issues",
+            style={"padding": "0 40px 10px"},
+        ),
         dcc.Store(id="data-store", data=df_initial.to_json(orient="split")),
         dcc.Graph(id="timeline-graph", style={"width": "100%"}),
         html.Div(id="wikipedia-dummy", style={"display": "none"}),
@@ -280,12 +391,14 @@ app.layout = html.Div(
 
 @callback(
     Output("data-store", "data"),
+    Output("data-issues", "children"),
     Output("loading-output", "children"),
     Input("refresh-btn", "n_clicks"),
-    prevent_initial_call=True,  # the Store is already seeded with df_initial
+    prevent_initial_call=True,  # the layout is already seeded from df_initial
 )
 def refresh_data(_):
-    return load_data().to_json(orient="split"), ""
+    df, issues = load_data()
+    return df.to_json(orient="split"), issues_panel(issues), f"{len(df)} rows loaded"
 
 
 @callback(
