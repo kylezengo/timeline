@@ -25,9 +25,14 @@ history into roughly two pixels. The view selector picks a scale instead:
 | **Recorded history** | Linear, last 12,000 years — the default, and what the app did before |
 | **Deep time** | Linear over the whole span, so eons read in true proportion |
 | **All time (log)** | log₁₀(years before present), giving each order of magnitude equal width |
+| **Since the Big Bang (log)** | log₁₀(years since the Big Bang), which spreads the early universe |
 
-The log view is the only one that shows the Hadean and the Cold War together;
-recorded history still gets about 37% of that axis.
+The two log views are mirror images, and each is unusable for what the other shows.
+Log-before-present gives recorded history ~37% of the axis but crushes the early
+universe: the Big Bang and the cosmic microwave background, 380,000 years apart out
+of 13.787 billion, land 0.0014px apart. Log-since-the-Big-Bang separates those two by
+about 640px, but then everything from the Solar System onward piles up at the right
+edge. Pick the view that matches the scale you're looking at.
 
 ## Data
 
@@ -36,7 +41,7 @@ All data lives in [`timeline.csv`](timeline.csv). Each row has:
 | Column | Description |
 |---|---|
 | `Event` | Name of the event, period, or polity |
-| `Type` | Category: `War`, `Polity`, `Period`, `Pandemic`, `Economic`, `Person`, `US president`, `event` |
+| `Type` | Category — see the type list below |
 | `Party` | For US presidents only — determines bar color |
 | `Start Date` | Start date: `1939-09-01`, `27 BC`, `3100 BC`, `2.58 Ma`, `11.7 ka`, `4.567 Ga`, `present` |
 | `End Date` | End date, same formats |
@@ -61,6 +66,12 @@ the chart, each with its line number:
 - **Errors** — the row can't be drawn, so it is skipped: a missing `Event` or `Type`,
   a `Start Date` (or, for non-`event` rows, an `End Date`) that can't be read, or an
   `End Date` that falls before the `Start Date`.
+Types fall into three groups: human history (`War`, `Polity`, `Period`, `Pandemic`,
+`Economic`, `Person`, `US president`), deep-time spans ranked coarse to fine
+(`Cosmic Epoch`, `Eon`, `Era`, `Geologic Period`, `Epoch`), and point-in-time markers
+drawn as vertical rules rather than bars (`event` for human moments, `Astronomical`
+for sky events). Point types are the only ones that don't need an `End Date`.
+
 Deep-time dates use `ka`/`Ma`/`Ga` (thousand/million/billion years before present,
 counted from 1950), and `present` means the current year. Geologic units are typed by
 rank — `Eon`, `Era`, `Geologic Period`, `Epoch` — which puts each rank on its own row

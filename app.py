@@ -26,6 +26,8 @@ TYPE_COLORS = {
     "US president": "#6A6A9F",          # muted indigo — bars are colored by party instead
     "War": "#B22222",                   # firebrick red — blood, conflict
     "event": "#444444",                 # near-black — point-in-time markers
+    "Astronomical": "#1F3A93",          # deep space blue — point-in-time sky events
+    "Cosmic Epoch": "#2E1A47",          # near-black violet — the deepest spans of all
     # Geologic ranks. Darkened takes on the conventional geologic-chart hues
     # (Cenozoic yellows, Mesozoic blue-greens, Paleozoic olives) so that the
     # white bar labels stay readable.
@@ -47,14 +49,17 @@ PARTY_COLORS = {
 }
 
 
-# Coarsest to finest; geologic ranks sort in this order rather than alphabetically.
-GEOLOGIC_RANKS = ["Eon", "Era", "Geologic Period", "Epoch"]
+# Types drawn as vertical markers at a single instant rather than as bars.
+POINT_TYPES = ("event", "Astronomical")
+
+# Coarsest to finest; deep-time ranks sort in this order rather than alphabetically.
+DEEP_RANKS = ["Cosmic Epoch", "Eon", "Era", "Geologic Period", "Epoch"]
 
 
 def type_sort_key(type_name):
-    """Human-history types first (alphabetical), then geologic ranks by rank."""
-    if type_name in GEOLOGIC_RANKS:
-        return (1, GEOLOGIC_RANKS.index(type_name), "")
+    """Human-history types first (alphabetical), then deep-time ranks by rank."""
+    if type_name in DEEP_RANKS:
+        return (1, DEEP_RANKS.index(type_name), "")
     return (0, 0, type_name)
 
 
@@ -129,26 +134,41 @@ def nice_ticks(x_min, x_max, target=25):
     return vals
 
 
-# Decade markers for the log view, as (years before present, label).
-LOG_TICKS = [
+UNIVERSE_AGE = 13.787e9              # years, Planck-era consensus
+BIG_BANG_YEAR = PRESENT_YEAR - UNIVERSE_AGE
+
+# Decade markers for the log views, as (distance from the origin in years, label).
+LOG_BP_TICKS = [
     (1, "now"), (10, "10 yr"), (100, "100 yr"), (1e3, "1 ka"), (1e4, "10 ka"),
     (1e5, "100 ka"), (1e6, "1 Ma"), (1e7, "10 Ma"), (1e8, "100 Ma"),
-    (1e9, "1 Ga"), (4.567e9, "4.57 Ga"),
+    (1e9, "1 Ga"), (4.567e9, "4.57 Ga"), (1.3787e10, "13.8 Ga"),
+]
+LOG_BB_TICKS = [
+    (1, "Big Bang"), (1e3, "1 kyr"), (1e5, "100 kyr"), (1e6, "1 Myr"),
+    (1e7, "10 Myr"), (1e8, "100 Myr"), (1e9, "1 Gyr"), (1e10, "10 Gyr"),
+    (UNIVERSE_AGE, "now"),
 ]
 
 VIEWS = {
-    "history": {"label": "Recorded history", "window": 12_000, "log": False},
-    "deep": {"label": "Deep time", "window": None, "log": False},
-    "all": {"label": "All time (log)", "window": None, "log": True},
+    "history": {"label": "Recorded history", "window": 12_000, "scale": "linear"},
+    "deep": {"label": "Deep time", "window": None, "scale": "linear"},
+    "all": {"label": "All time (log)", "window": None, "scale": "log_bp"},
+    "cosmic": {"label": "Since the Big Bang (log)", "window": None, "scale": "log_bb"},
 }
 
 
-def to_plot_x(years, log_scale):
-    """Map real years onto axis coordinates; log views plot -log10(years before present)."""
+def to_plot_x(years, scale):
+    """Map real years onto axis coordinates.
+
+    "log_bp" plots -log10(years before present), which spreads recent time; "log_bb"
+    plots log10(years since the Big Bang), which spreads the early universe instead.
+    """
     years = np.asarray(years, dtype=float)
-    if not log_scale:
-        return years
-    return -np.log10(np.maximum(PRESENT_YEAR - years, 1.0))
+    if scale == "log_bp":
+        return -np.log10(np.maximum(PRESENT_YEAR - years, 1.0))
+    if scale == "log_bb":
+        return np.log10(np.maximum(years - BIG_BANG_YEAR, 1.0))
+    return years
 
 
 def _blank(val):
@@ -189,8 +209,8 @@ def validate(df):
         if pd.isna(row["start_year"]):
             report("error", _date_problem("Start Date", row["Start Date"]))
 
-        # "event" rows are single points in time, so they legitimately have no end.
-        if etype != "event":
+        # Point types are single instants, so they legitimately have no end.
+        if etype not in POINT_TYPES:
             if pd.isna(row["end_year"]):
                 report("error", _date_problem("End Date", row["End Date"]))
             elif not pd.isna(row["start_year"]) and row["end_year"] < row["start_year"]:
@@ -327,10 +347,10 @@ def build_figure(df_raw, view="history"):
         return empty_figure()
 
     spec = VIEWS.get(view, VIEWS["history"])
-    log_scale = spec["log"]
+    scale = spec["scale"]
 
-    df = df_raw.loc[df_raw["Type"] != "event"].reset_index(drop=True).copy()
-    df_event = df_raw.loc[df_raw["Type"] == "event"].reset_index(drop=True)
+    df = df_raw.loc[~df_raw["Type"].isin(POINT_TYPES)].reset_index(drop=True).copy()
+    df_event = df_raw.loc[df_raw["Type"].isin(POINT_TYPES)].reset_index(drop=True)
 
     # Tick range spans every selected row, bars and point-in-time events alike.
     all_years = pd.concat([df_raw["start_year"], df_raw["end_year"]]).dropna()
@@ -356,8 +376,8 @@ def build_figure(df_raw, view="history"):
         band_order = sorted(df["y_axis"].unique(), key=band_sort_key)
 
     for (color, *_), group in bar_groups:
-        starts = to_plot_x(group["start_year"], log_scale)
-        ends = to_plot_x(group["end_year"], log_scale)
+        starts = to_plot_x(group["start_year"], scale)
+        ends = to_plot_x(group["end_year"], scale)
         fig.add_trace(
             go.Bar(
                 x=ends - starts,
@@ -391,8 +411,9 @@ def build_figure(df_raw, view="history"):
     fig.update_yaxes(autorange="reversed", fixedrange=True)
 
     for _, row in df_event.iterrows():
-        event_x = float(to_plot_x([row["start_year"]], log_scale)[0])
-        fig.add_vline(x=event_x, line_width=1, line_color="black")
+        event_x = float(to_plot_x([row["start_year"]], scale)[0])
+        event_color = TYPE_COLORS.get(row["Type"], DEFAULT_COLOR)
+        fig.add_vline(x=event_x, line_width=1, line_color=event_color)
         fig.add_annotation(
             x=event_x,
             yref="paper",
@@ -402,25 +423,29 @@ def build_figure(df_raw, view="history"):
             yanchor="top",
             showarrow=False,
             text=row["Event"],
-            font=dict(color="black", size=10),
+            font=dict(color=event_color, size=10),
         )
 
-    if not df_event.empty:
+    for point_type, group in df_event.groupby("Type"):
         fig.add_trace(
             go.Scatter(
-                x=to_plot_x(df_event["start_year"], log_scale),
-                y=[1] * len(df_event),
-                text=df_event["Event"],
+                x=to_plot_x(group["start_year"], scale),
+                y=[1] * len(group),
+                text=group["Event"],
                 customdata=np.stack(
                     [
-                        df_event["start_year"].map(format_age),
-                        df_event["start_year"].map(format_age),
-                        df_event["wiki"],
+                        group["start_year"].map(format_age),
+                        group["start_year"].map(format_age),
+                        group["wiki"],
                     ],
                     axis=-1,
                 ),
                 mode="markers",
-                marker=dict(symbol="triangle-down", size=10, color="black"),
+                marker=dict(
+                    symbol="triangle-down",
+                    size=10,
+                    color=TYPE_COLORS.get(point_type, DEFAULT_COLOR),
+                ),
                 yaxis="y2",
                 hovertemplate="<b>%{text}</b><extra></extra>",
                 showlegend=False,
@@ -430,16 +455,20 @@ def build_figure(df_raw, view="history"):
     if spec["window"]:
         x_min = max(x_min, PRESENT_YEAR - spec["window"])
 
-    if log_scale:
-        tickvals = [-math.log10(ybp) for ybp, _ in LOG_TICKS]
-        ticktext = [label for _, label in LOG_TICKS]
+    if scale == "log_bp":
+        tickvals = [-math.log10(ybp) for ybp, _ in LOG_BP_TICKS]
+        ticktext = [label for _, label in LOG_BP_TICKS]
         axis_title = "Years before present (log scale)"
+    elif scale == "log_bb":
+        tickvals = [math.log10(t) for t, _ in LOG_BB_TICKS]
+        ticktext = [label for _, label in LOG_BB_TICKS]
+        axis_title = "Years since the Big Bang (log scale)"
     else:
         tickvals = nice_ticks(x_min, x_max)
         ticktext = [format_age(v) for v in tickvals]
         axis_title = "Year"
 
-    x_range = [float(to_plot_x([x_min], log_scale)[0]), float(to_plot_x([x_max], log_scale)[0])]
+    x_range = [float(to_plot_x([x_min], scale)[0]), float(to_plot_x([x_max], scale)[0])]
     padding = (x_range[1] - x_range[0]) * 0.02
     x_range = [x_range[0] - padding, x_range[1] + padding]
 
