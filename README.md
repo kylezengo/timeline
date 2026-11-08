@@ -11,28 +11,25 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Then open http://127.0.0.1:8050 in a browser. Use the checkboxes to filter by type,
+Then open http://127.0.0.1:8050 in a browser. Use the checkboxes to filter by type (bar types and event-line types are on separate rows),
 drag on the chart to zoom, and click any bar to open its Wikipedia article.
 
 ### Views
 
 Geologic time is about six orders of magnitude longer than recorded history, so one
-linear axis can't show both — adding the Pleistocene alone squeezes all of human
-history into roughly two pixels. The view selector picks a scale instead:
+linear axis can't show both. Pick a scale with the radio buttons:
 
 | View | Scale |
 |---|---|
-| **Recorded history** | Linear, last 12,000 years — the default, and what the app did before |
-| **Deep time** | Linear over the whole span, so eons read in true proportion |
-| **All time (log)** | log₁₀(years before present), giving each order of magnitude equal width |
-| **Since the Big Bang (log)** | log₁₀(years since the Big Bang), which spreads the early universe |
+| **Linear** | True proportion — the default |
+| **Log** | log₁₀(years before present), giving each order of magnitude equal width |
 
-The two log views are mirror images, and each is unusable for what the other shows.
-Log-before-present gives recorded history ~37% of the axis but crushes the early
-universe: the Big Bang and the cosmic microwave background, 380,000 years apart out
-of 13.787 billion, land 0.0014px apart. Log-since-the-Big-Bang separates those two by
-about 640px, but then everything from the Solar System onward piles up at the right
-edge. Pick the view that matches the scale you're looking at.
+Both fit the axis to the types that are checked. With everything checked, the Big Bang
+sets the left edge and linear squeezes recorded history to a couple of pixels; uncheck
+the deep-time types (`Cosmic Epoch`, the geologic ranks, `Astronomical`, `Hominin`) and
+recorded history fills the screen. The log view does the opposite at the far end: the
+Big Bang and the cosmic microwave background, 380,000 years apart out of 13.787
+billion, land 0.0014px apart.
 
 ## Data
 
@@ -67,7 +64,7 @@ the chart, each with its line number:
   a `Start Date` (or, for non-`event` rows, an `End Date`) that can't be read, or an
   `End Date` that falls before the `Start Date`.
 Types fall into three groups: human history (`War`, `Polity`, `Period`, `Pandemic`,
-`Economic`, `Person`, `US president`), deep-time spans ranked coarse to fine
+`Economic`, `Person`, `US president`, and `Hominin` for species' fossil ranges), deep-time spans ranked coarse to fine
 (`Cosmic Epoch`, `Eon`, `Era`, `Geologic Period`, `Epoch`), and point-in-time markers
 drawn as vertical rules rather than bars (`event` for human moments, `Astronomical`
 for sky events). Point types are the only ones that don't need an `End Date`.

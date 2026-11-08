@@ -19,6 +19,7 @@ DEFAULT_COLOR = "#999999"
 
 TYPE_COLORS = {
     "Economic": "#F5A623",              # amber — money, markets, caution
+    "Hominin": "#556B2F",               # dark olive — savanna; species' fossil ranges
     "Pandemic": "#7C3AED",              # deep violet — death, plague, biohazard purple
     "Period": "#A0785A",                # warm ochre — parchment, broad historical eras
     "Person": "#C68642",                # warm tan — skin/human
@@ -134,40 +135,28 @@ def nice_ticks(x_min, x_max, target=25):
     return vals
 
 
-UNIVERSE_AGE = 13.787e9              # years, Planck-era consensus
-BIG_BANG_YEAR = PRESENT_YEAR - UNIVERSE_AGE
-
-# Decade markers for the log views, as (distance from the origin in years, label).
+# Decade markers for the log view, as (years before present, label).
 LOG_BP_TICKS = [
     (1, "now"), (10, "10 yr"), (100, "100 yr"), (1e3, "1 ka"), (1e4, "10 ka"),
     (1e5, "100 ka"), (1e6, "1 Ma"), (1e7, "10 Ma"), (1e8, "100 Ma"),
     (1e9, "1 Ga"), (4.567e9, "4.57 Ga"), (1.3787e10, "13.8 Ga"),
 ]
-LOG_BB_TICKS = [
-    (1, "Big Bang"), (1e3, "1 kyr"), (1e5, "100 kyr"), (1e6, "1 Myr"),
-    (1e7, "10 Myr"), (1e8, "100 Myr"), (1e9, "1 Gyr"), (1e10, "10 Gyr"),
-    (UNIVERSE_AGE, "now"),
-]
 
+# Both views fit the axis to whatever types are checked.
 VIEWS = {
-    "history": {"label": "Recorded history", "window": 12_000, "scale": "linear"},
-    "deep": {"label": "Deep time", "window": None, "scale": "linear"},
-    "all": {"label": "All time (log)", "window": None, "scale": "log_bp"},
-    "cosmic": {"label": "Since the Big Bang (log)", "window": None, "scale": "log_bb"},
+    "linear": {"label": "Linear", "scale": "linear"},
+    "log": {"label": "Log", "scale": "log_bp"},
 }
 
 
 def to_plot_x(years, scale):
     """Map real years onto axis coordinates.
 
-    "log_bp" plots -log10(years before present), which spreads recent time; "log_bb"
-    plots log10(years since the Big Bang), which spreads the early universe instead.
+    "log_bp" plots -log10(years before present), which spreads recent time.
     """
     years = np.asarray(years, dtype=float)
     if scale == "log_bp":
         return -np.log10(np.maximum(PRESENT_YEAR - years, 1.0))
-    if scale == "log_bb":
-        return np.log10(np.maximum(years - BIG_BANG_YEAR, 1.0))
     return years
 
 
@@ -342,12 +331,11 @@ def empty_figure(message="Nothing selected"):
     return fig
 
 
-def build_figure(df_raw, view="history"):
+def build_figure(df_raw, view="linear"):
     if df_raw.empty:
         return empty_figure()
 
-    spec = VIEWS.get(view, VIEWS["history"])
-    scale = spec["scale"]
+    scale = VIEWS.get(view, VIEWS["linear"])["scale"]
 
     df = df_raw.loc[~df_raw["Type"].isin(POINT_TYPES)].reset_index(drop=True).copy()
     df_event = df_raw.loc[df_raw["Type"].isin(POINT_TYPES)].reset_index(drop=True)
@@ -452,17 +440,10 @@ def build_figure(df_raw, view="history"):
             )
         )
 
-    if spec["window"]:
-        x_min = max(x_min, PRESENT_YEAR - spec["window"])
-
     if scale == "log_bp":
         tickvals = [-math.log10(ybp) for ybp, _ in LOG_BP_TICKS]
         ticktext = [label for _, label in LOG_BP_TICKS]
         axis_title = "Years before present (log scale)"
-    elif scale == "log_bb":
-        tickvals = [math.log10(t) for t, _ in LOG_BB_TICKS]
-        ticktext = [label for _, label in LOG_BB_TICKS]
-        axis_title = "Years since the Big Bang (log scale)"
     else:
         tickvals = nice_ticks(x_min, x_max)
         ticktext = [format_age(v) for v in tickvals]
@@ -494,8 +475,13 @@ def build_figure(df_raw, view="history"):
     return fig
 
 
-def make_type_options(df):
-    types = sorted(df["Type"].unique(), key=type_sort_key)
+def split_types(types):
+    """Sort types and split them into (bar types, point types), for the two selector rows."""
+    types = sorted(types, key=type_sort_key)
+    return [t for t in types if t not in POINT_TYPES], [t for t in types if t in POINT_TYPES]
+
+
+def make_type_options(types):
     return [
         {
             "label": html.Span(
@@ -515,8 +501,29 @@ def make_type_options(df):
     ]
 
 
+def type_row(label, checklist_id, types):
+    """One labelled row of type checkboxes."""
+    return html.Div(
+        [
+            html.Span(
+                label,
+                style={"fontSize": "13px", "color": "#555", "width": "130px", "flexShrink": 0,
+                       "paddingTop": "2px"},
+            ),
+            dcc.Checklist(
+                id=checklist_id,
+                options=make_type_options(types),
+                value=types,
+                inline=True,
+                labelStyle={"marginRight": "4px", "marginBottom": "6px", "cursor": "pointer"},
+            ),
+        ],
+        style={"display": "flex", "alignItems": "flex-start"},
+    )
+
+
 df_initial, issues_initial = load_data()
-all_types = sorted(df_initial["Type"].unique().tolist(), key=type_sort_key)
+bar_types_initial, point_types_initial = split_types(df_initial["Type"].unique())
 
 app = Dash(__name__)
 
@@ -537,7 +544,7 @@ app.layout = html.Div(
             dcc.RadioItems(
                 id="view-select",
                 options=[{"label": v["label"], "value": k} for k, v in VIEWS.items()],
-                value="history",
+                value="linear",
                 inline=True,
                 labelStyle={"marginRight": "14px", "cursor": "pointer"},
                 style={"fontSize": "13px"},
@@ -545,13 +552,10 @@ app.layout = html.Div(
             style={"padding": "4px 40px 0"},
         ),
         html.Div(
-            dcc.Checklist(
-                id="type-filter",
-                options=make_type_options(df_initial),
-                value=all_types,
-                inline=True,
-                labelStyle={"marginRight": "4px", "marginBottom": "6px", "cursor": "pointer"},
-            ),
+            [
+                type_row("Periods (bars)", "type-filter-bars", bar_types_initial),
+                type_row("Events (lines)", "type-filter-points", point_types_initial),
+            ],
             style={"padding": "4px 40px 10px"},
         ),
         html.Div(
@@ -569,26 +573,36 @@ app.layout = html.Div(
 
 @callback(
     Output("data-store", "data"),
-    Output("type-filter", "options"),
-    Output("type-filter", "value"),
+    Output("type-filter-bars", "options"),
+    Output("type-filter-bars", "value"),
+    Output("type-filter-points", "options"),
+    Output("type-filter-points", "value"),
     Output("data-issues", "children"),
     Output("loading-output", "children"),
     Input("refresh-btn", "n_clicks"),
-    State("type-filter", "value"),
-    State("type-filter", "options"),
+    State("type-filter-bars", "value"),
+    State("type-filter-bars", "options"),
+    State("type-filter-points", "value"),
+    State("type-filter-points", "options"),
     prevent_initial_call=True,  # the layout is already seeded from df_initial
 )
-def refresh_data(_, selected, current_options):
+def refresh_data(_, bars_selected, bars_options, points_selected, points_options):
     df, issues = load_data()
-    types = set(df["Type"].unique())
-    known = {opt["value"] for opt in current_options}
+    selected = set(bars_selected or []) | set(points_selected or [])
+    known = {opt["value"] for opt in (bars_options or []) + (points_options or [])}
+    bar_types, point_types = split_types(df["Type"].unique())
+
     # Keep whatever is still ticked, and tick any type the CSV has grown since load,
     # so a new category shows up instead of silently vanishing from the chart.
-    value = sorted((set(selected or []) | (types - known)) & types, key=type_sort_key)
+    def ticked(types):
+        return [t for t in types if t in selected or t not in known]
+
     return (
         df.to_json(orient="split"),
-        make_type_options(df),
-        value,
+        make_type_options(bar_types),
+        ticked(bar_types),
+        make_type_options(point_types),
+        ticked(point_types),
         issues_panel(issues),
         f"{len(df)} rows loaded",
     )
@@ -597,12 +611,13 @@ def refresh_data(_, selected, current_options):
 @callback(
     Output("timeline-graph", "figure"),
     Input("data-store", "data"),
-    Input("type-filter", "value"),
+    Input("type-filter-bars", "value"),
+    Input("type-filter-points", "value"),
     Input("view-select", "value"),
 )
-def update_figure(data_json, selected_types, view):
+def update_figure(data_json, bar_types, point_types, view):
     df = pd.read_json(StringIO(data_json), orient="split")
-    df = df[df["Type"].isin(selected_types or [])]
+    df = df[df["Type"].isin((bar_types or []) + (point_types or []))]
     return build_figure(df, view)
 
 
