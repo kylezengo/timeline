@@ -26,7 +26,7 @@ linear axis can't show both. Pick a scale with the radio buttons:
 
 Both fit the axis to the types that are checked. With everything checked, the Big Bang
 sets the left edge and linear squeezes recorded history to a couple of pixels; uncheck
-the deep-time types (`Cosmic Epoch`, the geologic ranks, `Astronomical`, `Hominin`) and
+the deep-time types (`Cosmic Epoch`, the geologic ranks, `Astronomical`, `Evolution`, `Mass extinction`, `Hominin`) and
 recorded history fills the screen. The log view does the opposite at the far end: the
 Big Bang and the cosmic microwave background, 380,000 years apart out of 13.787
 billion, land 0.0014px apart.
@@ -67,7 +67,8 @@ Types fall into three groups: human history (`War`, `Polity`, `Period`, `Pandemi
 `Economic`, `Person`, `US president`, and `Hominin` for species' fossil ranges), deep-time spans ranked coarse to fine
 (`Cosmic Epoch`, `Eon`, `Era`, `Geologic Period`, `Epoch`), and point-in-time markers
 drawn as vertical rules rather than bars (`event` for human moments, `Astronomical`
-for sky events). Point types are the only ones that don't need an `End Date`.
+for sky events, `Evolution` for first appearances in the history of life, and
+`Mass extinction` for the five great die-offs). Point types are the only ones that don't need an `End Date`.
 
 Deep-time dates use `ka`/`Ma`/`Ga` (thousand/million/billion years before present,
 counted from 1950), and `present` means the current year. Geologic units are typed by

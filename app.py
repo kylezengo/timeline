@@ -28,6 +28,8 @@ TYPE_COLORS = {
     "War": "#B22222",                   # firebrick red — blood, conflict
     "event": "#444444",                 # near-black — point-in-time markers
     "Astronomical": "#1F3A93",          # deep space blue — point-in-time sky events
+    "Evolution": "#228B22",             # forest green — life; first appearances in the fossil record
+    "Mass extinction": "#5C0A0A",       # dark maroon — die-offs; darker than War's red
     "Cosmic Epoch": "#2E1A47",          # near-black violet — the deepest spans of all
     # Geologic ranks. Darkened takes on the conventional geologic-chart hues
     # (Cenozoic yellows, Mesozoic blue-greens, Paleozoic olives) so that the
@@ -51,7 +53,7 @@ PARTY_COLORS = {
 
 
 # Types drawn as vertical markers at a single instant rather than as bars.
-POINT_TYPES = ("event", "Astronomical")
+POINT_TYPES = ("event", "Astronomical", "Evolution", "Mass extinction")
 
 # Coarsest to finest; deep-time ranks sort in this order rather than alphabetically.
 DEEP_RANKS = ["Cosmic Epoch", "Eon", "Era", "Geologic Period", "Epoch"]
